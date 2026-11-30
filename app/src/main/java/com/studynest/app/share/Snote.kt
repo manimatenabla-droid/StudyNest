@@ -8,7 +8,7 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.*
 
-/** .snote = "SNOTE1" + flag(0 plain | 1 AES-GCM/PBKDF2) + zip(data.json, files/*). Only StudyNest reads it. */
+// .snote file layout: "SNOTE1" + flag (0 = plain, 1 = AES-GCM with PBKDF2 password) + zip (data.json plus attached files). Only StudyNest reads it.
 object Snote {
   private val MAGIC = "SNOTE1".toByteArray()
   private fun cipher(mode: Int, pw: String, salt: ByteArray, iv: ByteArray): Cipher {
@@ -26,7 +26,7 @@ object Snote {
     val r = SecureRandom(); val salt = ByteArray(16).also(r::nextBytes); val iv = ByteArray(12).also(r::nextBytes)
     out.write(1); out.write(salt); out.write(iv); out.write(cipher(Cipher.ENCRYPT_MODE, pw, salt, iv).doFinal(zip))
   }
-  /** Returns (folders, blocks, files) with fresh ids so imports never collide with existing notes. Wrong password throws. */
+  // Returns (folders, blocks, files) with fresh ids so imports never collide with existing notes. Wrong password throws.
   fun read(inp: InputStream, pw: String?): Triple<List<Folder>, List<Block>, Map<String, ByteArray>> {
     val all = inp.readBytes(); require(all.copyOfRange(0, 6).contentEquals(MAGIC)) { "Not a StudyNest file" }
     val zip = if (all[6].toInt() == 0) all.copyOfRange(7, all.size) else {
