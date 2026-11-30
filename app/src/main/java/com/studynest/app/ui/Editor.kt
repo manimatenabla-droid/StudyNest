@@ -16,23 +16,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.studynest.app.data.Block
+import com.studynest.app.data.Folder
 
 // Notion-style block editor. DOUBT blocks carry a Solved toggle, so doubts live inside notes yet appear in the Doubt inbox.
-@Composable fun Editor(title: String, blocks: List<Block>, onChange: (Block) -> Unit, onAdd: (String) -> Unit,
-                       onOpen: (Block) -> Unit, onDelete: (Block) -> Unit, onBack: () -> Unit) {
+// Sharing: tap the share icon, then share the whole folder (with its sub-folders) or tick just the items you want.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun Editor(title: String, blocks: List<Block>, subs: List<Folder>, selecting: Boolean, selected: Set<String>,
+                       onChange: (Block) -> Unit, onAdd: (String) -> Unit, onOpen: (Block) -> Unit, onDelete: (Block) -> Unit,
+                       onBack: () -> Unit, onOpenSub: (Folder) -> Unit, onNewSub: () -> Unit, onToggle: (Block) -> Unit,
+                       onStartShare: () -> Unit, onCancelShare: () -> Unit, onShareAll: () -> Unit, onShareSelected: () -> Unit) {
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-      Text(title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp), maxLines = 1)
+      Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp), maxLines = 1)
+      if (!selecting) IconButton(onClick = onStartShare) { Icon(Icons.Default.Share, "Share") }
+    }
+    if (selecting) {
+      Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onCancelShare) { Text("Cancel") }
+        OutlinedButton(onClick = onShareAll) { Text("Share whole folder") }
+        Button(onClick = onShareSelected, enabled = selected.isNotEmpty()) { Text("Share selected (${selected.size})") }
+      }
+    } else {
+      Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        subs.forEach { s -> AssistChip({ onOpenSub(s) }, { Text(s.name) }, leadingIcon = { Icon(Icons.Default.Folder, null) }) }
+        AssistChip({ onNewSub() }, { Text("+ Folder") })
+      }
     }
     LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       items(blocks, key = { it.id }) { b ->
         Row(verticalAlignment = Alignment.CenterVertically) {
+          if (selecting) Checkbox(b.id in selected, { onToggle(b) })
           Box(Modifier.weight(1f)) { BlockView(b, onChange, onOpen) }
-          IconButton(onClick = { onDelete(b) }) { Icon(Icons.Default.Close, "Delete") } } } }
-    // Insert bar: tap to add a block
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      listOf("TEXT" to "Text", "CHECK" to "To-do", "DOUBT" to "Doubt", "IMAGE" to "Image", "FILE" to "File").forEach { (t, l) -> AssistChip({ onAdd(t) }, { Text(l) }) } }
+          if (!selecting) IconButton(onClick = { onDelete(b) }) { Icon(Icons.Default.Close, "Delete") } } } }
+    if (!selecting) {
+      Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("TEXT" to "Text", "CHECK" to "To-do", "DOUBT" to "Doubt", "IMAGE" to "Image", "FILE" to "File").forEach { (t, l) -> AssistChip({ onAdd(t) }, { Text(l) }) } }
+    }
   }
 }
 
