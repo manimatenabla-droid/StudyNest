@@ -44,7 +44,9 @@ import com.studynest.app.data.*
           Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.HelpOutline, null, tint = Color(0xFFE07B00)); Spacer(Modifier.width(12.dp))
             Column { Text("Doubt inbox", style = MaterialTheme.typography.titleMedium, color = Color.Black); Text("$openDoubts unsolved", color = Color.DarkGray) } } } }
-        items(folders) { f -> val n by dao.count(f.id).collectAsState(0)
+        items(folders) { f ->
+          val countFlow = remember(f.id) { dao.count(f.id) }
+          val n by countFlow.collectAsState(0)
           Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(Color(f.color).copy(alpha = .16f)).clickable { onFolder(f) }.padding(16.dp)) {
             Icon(Icons.Default.Folder, null, tint = Color(f.color), modifier = Modifier.size(32.dp))
             Column(Modifier.align(Alignment.BottomStart)) { Text(f.name, style = MaterialTheme.typography.titleMedium, maxLines = 2); Text("$n items", style = MaterialTheme.typography.bodyMedium) } } }
