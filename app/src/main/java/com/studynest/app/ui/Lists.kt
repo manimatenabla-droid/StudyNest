@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studynest.app.data.Block
@@ -35,5 +36,15 @@ import com.studynest.app.data.Block
   AlertDialog(onDismissRequest = { onDone(null) }, title = { Text("New folder") },
     text = { OutlinedTextField(t, { t = it }, singleLine = true, placeholder = { Text("e.g. Physics") }) },
     confirmButton = { TextButton(onClick = { onDone(t.trim().ifEmpty { null }) }) { Text("Create") } },
+    dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } })
+}
+
+// Returns null when cancelled, otherwise the typed password (empty text means no password).
+@Composable fun PasswordDialog(title: String, note: String, onDone: (String?) -> Unit) {
+  var t by remember { mutableStateOf("") }
+  AlertDialog(onDismissRequest = { onDone(null) }, title = { Text(title) },
+    text = { Column { Text(note); Spacer(Modifier.height(12.dp))
+      OutlinedTextField(t, { t = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text("Password") }) } },
+    confirmButton = { TextButton(onClick = { onDone(t) }) { Text("OK") } },
     dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } })
 }
