@@ -12,6 +12,7 @@ import coil.compose.AsyncImage
 import com.studynest.app.data.Block
 
 /** Notion-style block editor. Idea: DOUBT blocks carry a Solved toggle, so doubts live inside notes yet appear in the Doubt inbox. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Editor(blocks: List<Block>, onChange: (Block) -> Unit, onAdd: (String) -> Unit, onOpenFile: (Block) -> Unit) {
   Column {
     LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
