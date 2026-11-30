@@ -8,7 +8,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - name: Accept Android licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
       - name: Bundle fonts into the app
@@ -17,6 +17,12 @@ jobs:
           B=https://raw.githubusercontent.com/google/fonts/main/ofl
           curl -fL "$B/inter/Inter%5Bopsz,wght%5D.ttf" -o app/src/main/res/font/inter.ttf
           curl -fL "$B/fraunces/Fraunces%5BSOFT,WONK,opsz,wght%5D.ttf" -o app/src/main/res/font/fraunces.ttf
-      - run: gradle :app:assembleDebug --no-daemon
+      - name: Build
+        run: |
+          gradle :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          test ${PIPESTATUS[0]} -eq 0
+      - name: Show errors only
+        if: failure()
+        run: grep -E "^e: |\[ksp\]|error:|Unresolved|wrong" -A2 build.log | head -60
       - uses: actions/upload-artifact@v4
         with: { name: StudyNest-apk, path: app/build/outputs/apk/debug/app-debug.apk }
