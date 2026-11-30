@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -28,9 +29,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Full-screen viewer: PDF pages, images, and a readable text preview for Word, PowerPoint, Excel and text files.
+// The file type comes from the system, or from the file name for attachments that arrived inside a shared .snote file.
 @Composable fun Viewer(title: String, uri: Uri, onBack: () -> Unit) {
   val ctx = LocalContext.current
-  val mime = remember(uri) { ctx.contentResolver.getType(uri) ?: "" }
+  val mime = remember(uri) {
+    ctx.contentResolver.getType(uri)
+      ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(title.substringAfterLast('.', "").lowercase())
+      ?: ""
+  }
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
