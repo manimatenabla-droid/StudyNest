@@ -18,12 +18,35 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.studynest.app.data.*
+import com.studynest.app.share.Snote
 import com.studynest.app.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.File
+
+private class Pending(val ids: Set<String>, val only: Set<String>?, val pw: String?)
+private class ExportAsk(val ids: Set<String>, val only: Set<String>?, val name: String)
+
+// The folder itself plus every folder nested inside it.
+private fun withChildren(all: List<Folder>, root: String): Set<String> {
+  val out = mutableSetOf(root)
+  var grew = true
+  while (grew) {
+    grew = false
+    for (x in all) {
+      val pid = x.parentId
+      if (pid != null && pid in out && x.id !in out) { out.add(x.id); grew = true }
+    }
+  }
+  return out
+}
 
 class MainActivity : ComponentActivity() {
+
+  private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
 
   // Saves a picked file as an attachment block and indexes its text for search.
   private suspend fun attach(dao: NoteDao, f: Folder, uri: Uri) {
@@ -39,6 +62,47 @@ class MainActivity : ComponentActivity() {
       uri = uri.toString(), index = idx, position = dao.nextPos(f.id)))
   }
 
+  // Writes the chosen folders and blocks (plus their attachments) into a .snote file.
+  private suspend fun exportSnote(dao: NoteDao, target: Uri, ids: Set<String>, only: Set<String>?, pw: String?) {
+    val fs = dao.allFolders().filter { it.id in ids }
+    val bs = dao.allBlocks().filter { it.folderId in ids && (only == null || it.id in only) }
+    val files = HashMap<String, ByteArray>()
+    bs.forEach { b ->
+      val u = b.uri
+      if (u != null) {
+        try { contentResolver.openInputStream(Uri.parse(u))?.use { files[b.id] = it.readBytes() } } catch (e: Exception) { }
+      }
+    }
+    contentResolver.openOutputStream(target)?.use { Snote.write(it, fs, bs, files, pw) }
+  }
+
+  // Reads a .snote file into the database. Attachments are copied into the app's private storage.
+  private suspend fun importSnote(dao: NoteDao, bytes: ByteArray, pw: String?): String {
+    val (fs, bs, files) = Snote.read(ByteArrayInputStream(bytes), pw)
+    fs.forEach { dao.put(it) }
+    bs.forEach { b ->
+      val data = files[b.id]
+      var uri: String? = null
+      if (data != null) {
+        val f = File(filesDir, (b.id + "_" + b.text).replace('/', '_'))
+        f.writeBytes(data)
+        uri = Uri.fromFile(f).toString()
+      }
+      dao.put(b.copy(uri = uri))
+    }
+    return "Imported " + fs.size + " folder(s)"
+  }
+
+  private suspend fun runImport(dao: NoteDao, bytes: ByteArray, pw: String?, needPw: () -> Unit) {
+    try {
+      toast(importSnote(dao, bytes, pw))
+    } catch (e: IllegalArgumentException) {
+      if (e.message == "Password required") runOnUiThread { needPw() } else toast("This is not a StudyNest file")
+    } catch (e: Exception) {
+      toast(if (pw != null) "Wrong password" else "Could not import this file")
+    }
+  }
+
   override fun onCreate(s: Bundle?) { super.onCreate(s)
     val dao = Db.get(this).dao()
     val palette = listOf(0xFF5B52F0, 0xFF1E9E8A, 0xFFE07B00, 0xFFD1457A, 0xFF3B82F6)
@@ -49,6 +113,12 @@ class MainActivity : ComponentActivity() {
       var inbox by remember { mutableStateOf(false) }
       var query by remember { mutableStateOf("") }
       var naming by remember { mutableStateOf(false) }
+      var namingParent by remember { mutableStateOf<String?>(null) }
+      var selecting by remember { mutableStateOf(false) }
+      var selected by remember { mutableStateOf(setOf<String>()) }
+      var exportAsk by remember { mutableStateOf<ExportAsk?>(null) }
+      var pending by remember { mutableStateOf<Pending?>(null) }
+      var importBytes by remember { mutableStateOf<ByteArray?>(null) }
       // Flows are remembered so Compose does not restart the database listeners on every redraw.
       val foldersFlow = remember { dao.folders(null) }
       val doubtsFlow = remember { dao.openDoubts() }
@@ -61,11 +131,52 @@ class MainActivity : ComponentActivity() {
         val f = folder
         if (uri != null && f != null) scope.launch(Dispatchers.IO) { attach(dao, f, uri) }
       }
+      val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+          val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+          if (bytes != null) runImport(dao, bytes, null) { importBytes = bytes }
+        }
+      }
+      val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-snote")) { uri ->
+        val p = pending
+        pending = null
+        if (uri != null && p != null) scope.launch(Dispatchers.IO) {
+          try {
+            exportSnote(dao, uri, p.ids, p.only, p.pw)
+            runOnUiThread {
+              val send = Intent(Intent.ACTION_SEND).setType("application/x-snote").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              startActivity(Intent.createChooser(send, "Share notes"))
+            }
+          } catch (e: Exception) { toast("Could not save the file") }
+        }
+      }
+
+      // A .snote file opened from another app (a chat, Files, email) is imported right away.
+      LaunchedEffect(Unit) {
+        val d = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && d != null) withContext(Dispatchers.IO) {
+          val bytes = contentResolver.openInputStream(d)?.use { it.readBytes() }
+          if (bytes != null) runImport(dao, bytes, null) { importBytes = bytes }
+        }
+      }
+
+      val goUp: () -> Unit = {
+        val cur = folder
+        if (selecting) {
+          selecting = false
+          selected = emptySet()
+        } else if (cur != null) {
+          val p = cur.parentId
+          if (p == null) { folder = null } else { scope.launch { folder = dao.folder(p) } }
+        } else {
+          folder = null
+        }
+      }
       BackHandler(enabled = viewing != null || inbox || folder != null || query.isNotBlank()) {
         when {
           viewing != null -> viewing = null
           inbox -> inbox = false
-          folder != null -> folder = null
+          folder != null -> goUp()
           else -> query = ""
         }
       }
@@ -81,7 +192,9 @@ class MainActivity : ComponentActivity() {
           f != null -> {
             val blocksFlow = remember(f.id) { dao.blocks(f.id) }
             val blocks by blocksFlow.collectAsState(emptyList())
-            Editor(f.name, blocks,
+            val subsFlow = remember(f.id) { dao.folders(f.id) }
+            val subs by subsFlow.collectAsState(emptyList())
+            Editor(f.name, blocks, subs, selecting, selected,
               { b -> scope.launch { dao.put(b) } },
               { t ->
                 when (t) {
@@ -92,7 +205,14 @@ class MainActivity : ComponentActivity() {
               },
               { b -> viewing = b },
               { b -> scope.launch { dao.del(b) } },
-              { folder = null })
+              goUp,
+              { s -> folder = s },
+              { namingParent = f.id; naming = true },
+              { b -> selected = if (b.id in selected) selected - b.id else selected + b.id },
+              { selecting = true; selected = emptySet() },
+              { selecting = false; selected = emptySet() },
+              { scope.launch { val all = dao.allFolders(); exportAsk = ExportAsk(withChildren(all, f.id), null, f.name) } },
+              { exportAsk = ExportAsk(setOf(f.id), selected, f.name) })
           }
           else -> Home(dao, folders, doubts.size, query, results,
             { query = it },
@@ -105,7 +225,7 @@ class MainActivity : ComponentActivity() {
             },
             { folder = it },
             { inbox = true },
-            { naming = true },
+            { namingParent = null; naming = true },
             { what ->
               when (what) {
                 "Note", "Doubt" -> scope.launch {
@@ -113,7 +233,8 @@ class MainActivity : ComponentActivity() {
                   dao.put(Block(folderId = q.id, type = if (what == "Doubt") "DOUBT" else "TEXT", position = dao.nextPos(q.id)))
                   folder = q
                 }
-                else -> Toast.makeText(this@MainActivity, "$what is coming in the next update", Toast.LENGTH_SHORT).show()
+                "Import" -> importPicker.launch(arrayOf("*/*"))
+                else -> toast("Scan is coming in a later update")
               }
             })
         }
@@ -121,7 +242,22 @@ class MainActivity : ComponentActivity() {
 
       if (naming) NameDialog { n ->
         naming = false
-        if (n != null) scope.launch { dao.put(Folder(name = n, color = palette[folders.size % palette.size])) }
+        if (n != null) scope.launch { dao.put(Folder(name = n, parentId = namingParent, color = palette[folders.size % palette.size])) }
+      }
+      val ask = exportAsk
+      if (ask != null) PasswordDialog("Protect with a password?", "Optional. Leave it empty for no password. Whoever opens the file will need it.") { pw ->
+        exportAsk = null
+        if (pw != null) {
+          pending = Pending(ask.ids, ask.only, pw.ifEmpty { null })
+          selecting = false
+          selected = emptySet()
+          createDoc.launch(ask.name.replace(' ', '_') + ".snote")
+        }
+      }
+      val ib = importBytes
+      if (ib != null) PasswordDialog("Password needed", "This shared file is protected.") { pw ->
+        importBytes = null
+        if (!pw.isNullOrEmpty()) scope.launch(Dispatchers.IO) { runImport(dao, ib, pw) { importBytes = ib } }
       }
     } }
   }
