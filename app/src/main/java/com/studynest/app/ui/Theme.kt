@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 package com.studynest.app.ui
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
