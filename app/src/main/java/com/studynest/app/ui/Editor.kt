@@ -1,4 +1,5 @@
 package com.studynest.app.ui
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -12,8 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.studynest.app.data.Block
 import com.studynest.app.data.Folder
@@ -28,8 +29,8 @@ import com.studynest.app.data.Folder
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-      Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp), maxLines = 1)
-      if (!selecting) IconButton(onClick = onStartShare) { Icon(Icons.Default.Share, "Share") }
+      Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+      if (!selecting) IconButton(onClick = onStartShare) { Icon(Icons.Default.Share, "Share this folder") }
     }
     if (selecting) {
       Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -44,6 +45,14 @@ import com.studynest.app.data.Folder
       }
     }
     LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      if (blocks.isEmpty()) item {
+        Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          Icon(Icons.Default.EditNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          Spacer(Modifier.height(12.dp))
+          Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
+          Text("Add a note, a doubt or a file with the buttons below.", Modifier.padding(top = 4.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
       items(blocks, key = { it.id }) { b ->
         Row(verticalAlignment = Alignment.CenterVertically) {
           if (selecting) Checkbox(b.id in selected, { onToggle(b) })
@@ -51,7 +60,9 @@ import com.studynest.app.data.Folder
           if (!selecting) IconButton(onClick = { onDelete(b) }) { Icon(Icons.Default.Close, "Delete") } } } }
     if (!selecting) {
       Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("TEXT" to "Text", "CHECK" to "To-do", "DOUBT" to "Doubt", "IMAGE" to "Image", "FILE" to "File").forEach { (t, l) -> AssistChip({ onAdd(t) }, { Text(l) }) } }
+        listOf(Triple("TEXT", "Text", Icons.Default.TextFields), Triple("CHECK", "To-do", Icons.Default.CheckBox), Triple("DOUBT", "Doubt", Icons.Default.HelpOutline),
+          Triple("IMAGE", "Image", Icons.Default.Image), Triple("FILE", "File", Icons.Default.AttachFile))
+          .forEach { (t, l, i) -> AssistChip({ onAdd(t) }, { Text(l) }, leadingIcon = { Icon(i, null) }) } }
     }
   }
 }
@@ -60,11 +71,25 @@ import com.studynest.app.data.Folder
 @Composable private fun BlockView(b: Block, onChange: (Block) -> Unit, onOpen: (Block) -> Unit) {
   when (b.type) {
     "CHECK" -> Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(b.checked, { onChange(b.copy(checked = it)) }); NoteField(b, onChange) }
-    "DOUBT" -> ElevatedCard { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Icon(Icons.Default.HelpOutline, null); Spacer(Modifier.width(8.dp)); Box(Modifier.weight(1f)) { NoteField(b, onChange) }
-      FilterChip(b.checked, { onChange(b.copy(checked = !b.checked)) }, { Text(if (b.checked) "Solved" else "Open") }) } }
-    "IMAGE" -> AsyncImage(b.uri, null, Modifier.fillMaxWidth().clickable { onOpen(b) })
-    "FILE" -> OutlinedCard(onClick = { onOpen(b) }) { Row(Modifier.padding(12.dp)) { Icon(Icons.Default.Description, null); Spacer(Modifier.width(8.dp)); Text(b.text.ifEmpty { "Attachment" }) } }
+    "DOUBT" -> {
+      val bg by animateColorAsState(if (b.checked) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.tertiaryContainer, label = "doubt")
+      ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = bg)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+          Icon(if (b.checked) Icons.Default.CheckCircle else Icons.Default.HelpOutline, null, tint = MaterialTheme.colorScheme.tertiary)
+          Spacer(Modifier.width(8.dp)); Box(Modifier.weight(1f)) { NoteField(b, onChange) }
+          FilterChip(b.checked, { onChange(b.copy(checked = !b.checked)) }, { Text(if (b.checked) "Solved" else "Mark solved") }) } }
+    }
+    "IMAGE" -> AsyncImage(b.uri, "Attached image", Modifier.fillMaxWidth().clickable { onOpen(b) })
+    "FILE" -> {
+      val pdf = b.text.substringAfterLast('.', "").lowercase() == "pdf"
+      OutlinedCard(onClick = { onOpen(b) }, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+          Icon(if (pdf) Icons.Default.PictureAsPdf else Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary)
+          Spacer(Modifier.width(12.dp))
+          Column {
+            Text(b.text.ifEmpty { "Attachment" }, maxLines = 1)
+            Text("Tap to open", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+    }
     else -> NoteField(b, onChange)
   }
 }
