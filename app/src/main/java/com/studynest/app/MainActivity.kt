@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -25,6 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.studynest.app.data.*
 import com.studynest.app.share.Snote
 import com.studynest.app.ui.*
@@ -68,6 +72,29 @@ class MainActivity : ComponentActivity() {
     val idx = Extract.text(this, uri, mime).take(200_000)
     dao.put(Block(folderId = f.id, type = if (mime.startsWith("image/")) "IMAGE" else "FILE", text = name,
       uri = uri.toString(), index = idx, position = dao.nextPos(f.id)))
+  }
+
+  // Opens Google's document scanner (edge detection, crop, clean-up, multi-page). It returns one PDF.
+  private fun startScan(launch: (IntentSenderRequest) -> Unit) {
+    val options = GmsDocumentScannerOptions.Builder()
+      .setGalleryImportAllowed(true)
+      .setPageLimit(30)
+      .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+      .build()
+    GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+      .addOnSuccessListener { sender -> launch(IntentSenderRequest.Builder(sender).build()) }
+      .addOnFailureListener { toast("The scanner is not available on this phone right now") }
+  }
+
+  // The scanner keeps its output in temporary storage, so copy the PDF into the app before attaching it.
+  private suspend fun saveScan(dao: NoteDao, f: Folder, src: Uri) {
+    val stamp = java.text.SimpleDateFormat("d MMM yyyy HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
+    val out = File(filesDir, "scan_" + System.currentTimeMillis() + ".pdf")
+    contentResolver.openInputStream(src)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
+    val uri = Uri.fromFile(out)
+    val idx = Extract.text(this, uri, "application/pdf").take(200_000)
+    dao.put(Block(folderId = f.id, type = "FILE", text = "Scan $stamp.pdf", uri = uri.toString(), index = idx, position = dao.nextPos(f.id)))
+    toast("Scan saved to " + f.name)
   }
 
   // Writes the chosen folders and blocks (plus their attachments) into a .snote file.
@@ -129,6 +156,7 @@ class MainActivity : ComponentActivity() {
       var exportAsk by remember { mutableStateOf<ExportAsk?>(null) }
       var pending by remember { mutableStateOf<Pending?>(null) }
       var importBytes by remember { mutableStateOf<ByteArray?>(null) }
+      var scanTarget by remember { mutableStateOf<Folder?>(null) }
       // Flows are remembered so Compose does not restart the database listeners on every redraw.
       val foldersFlow = remember { dao.folders(null) }
       val doubtsFlow = remember { dao.openDoubts() }
@@ -147,6 +175,13 @@ class MainActivity : ComponentActivity() {
         if (uri != null) scope.launch(Dispatchers.IO) {
           val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
           if (bytes != null) runImport(dao, bytes, null) { importBytes = bytes }
+        }
+      }
+      val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val t = scanTarget
+        if (res.resultCode == android.app.Activity.RESULT_OK && t != null) {
+          val pdf = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf
+          if (pdf != null) scope.launch(Dispatchers.IO) { saveScan(dao, t, pdf.uri) }
         }
       }
       val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-snote")) { uri ->
@@ -212,6 +247,10 @@ class MainActivity : ComponentActivity() {
                 when (t) {
                   "IMAGE" -> picker.launch(arrayOf("image/*"))
                   "FILE" -> picker.launch(arrayOf("*/*"))
+                  "SCAN" -> {
+                    scanTarget = f
+                    startScan { scanLauncher.launch(it) }
+                  }
                   else -> scope.launch { dao.put(Block(folderId = f.id, type = t, position = dao.nextPos(f.id))) }
                 }
               },
@@ -252,8 +291,13 @@ class MainActivity : ComponentActivity() {
                   dao.put(Block(folderId = q.id, type = if (what == "Doubt") "DOUBT" else "TEXT", position = dao.nextPos(q.id)))
                   folder = q
                 }
+                "Scan" -> scope.launch {
+                  val q = folders.firstOrNull { it.name == "Quick notes" } ?: Folder(name = "Quick notes", color = 0xFFE07B00).also { dao.put(it) }
+                  scanTarget = q
+                  startScan { scanLauncher.launch(it) }
+                }
                 "Import" -> importPicker.launch(arrayOf("*/*"))
-                else -> toast("Scan is coming in a later update")
+                else -> toast("Not available yet")
               }
             })
         }
