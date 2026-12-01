@@ -14,5 +14,4 @@ dependencies {
   implementation("androidx.room:room-ktx:2.6.1"); ksp("androidx.room:room-compiler:2.6.1")
   implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("com.tom-roush:pdfbox-android:2.0.27.0") // PDF text -> search index
-  implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1") // camera document scanner
 }
