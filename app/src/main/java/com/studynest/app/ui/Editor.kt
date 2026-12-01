@@ -50,7 +50,7 @@ import com.studynest.app.data.Folder
           Icon(Icons.Default.EditNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
           Spacer(Modifier.height(12.dp))
           Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
-          Text("Add a note, a doubt or a file with the buttons below.", Modifier.padding(top = 4.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("Add a note, a doubt, a scan or a file with the buttons below.", Modifier.padding(top = 4.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
       items(blocks, key = { it.id }) { b ->
@@ -61,7 +61,7 @@ import com.studynest.app.data.Folder
     if (!selecting) {
       Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(Triple("TEXT", "Text", Icons.Default.TextFields), Triple("CHECK", "To-do", Icons.Default.CheckBox), Triple("DOUBT", "Doubt", Icons.Default.HelpOutline),
-          Triple("IMAGE", "Image", Icons.Default.Image), Triple("FILE", "File", Icons.Default.AttachFile))
+          Triple("SCAN", "Scan", Icons.Default.DocumentScanner), Triple("IMAGE", "Image", Icons.Default.Image), Triple("FILE", "File", Icons.Default.AttachFile))
           .forEach { (t, l, i) -> AssistChip({ onAdd(t) }, { Text(l) }, leadingIcon = { Icon(i, null) }) } }
     }
   }
