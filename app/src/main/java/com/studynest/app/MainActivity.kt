@@ -8,15 +8,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.studynest.app.data.*
 import com.studynest.app.share.Snote
 import com.studynest.app.ui.*
@@ -104,10 +112,12 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onCreate(s: Bundle?) { super.onCreate(s)
+    enableEdgeToEdge()  // makes status and navigation bar icons readable in both light and dark mode
     val dao = Db.get(this).dao()
     val palette = listOf(0xFF5B52F0, 0xFF1E9E8A, 0xFFE07B00, 0xFFD1457A, 0xFF3B82F6)
     setContent { NestTheme(isSystemInDarkTheme()) {
       val scope = rememberCoroutineScope()
+      val snack = remember { SnackbarHostState() }
       var folder by remember { mutableStateOf<Folder?>(null) }
       var viewing by remember { mutableStateOf<Block?>(null) }
       var inbox by remember { mutableStateOf(false) }
@@ -122,8 +132,10 @@ class MainActivity : ComponentActivity() {
       // Flows are remembered so Compose does not restart the database listeners on every redraw.
       val foldersFlow = remember { dao.folders(null) }
       val doubtsFlow = remember { dao.openDoubts() }
+      val totalFlow = remember { dao.totalBlocks() }
       val folders by foldersFlow.collectAsState(emptyList())
       val doubts by doubtsFlow.collectAsState(emptyList())
+      val total by totalFlow.collectAsState(0)
       val resultsFlow = remember(query) { if (query.isBlank()) flowOf(emptyList<Block>()) else dao.search(query) }
       val results by resultsFlow.collectAsState(emptyList())
 
@@ -204,7 +216,14 @@ class MainActivity : ComponentActivity() {
                 }
               },
               { b -> viewing = b },
-              { b -> scope.launch { dao.del(b) } },
+              { b ->
+                // Deleting is reversible: a snackbar offers Undo for a few seconds.
+                scope.launch {
+                  dao.del(b)
+                  val r = snack.showSnackbar("Item deleted", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                  if (r == SnackbarResult.ActionPerformed) dao.put(b)
+                }
+              },
               goUp,
               { s -> folder = s },
               { namingParent = f.id; naming = true },
@@ -214,7 +233,7 @@ class MainActivity : ComponentActivity() {
               { scope.launch { val all = dao.allFolders(); exportAsk = ExportAsk(withChildren(all, f.id), null, f.name) } },
               { exportAsk = ExportAsk(setOf(f.id), selected, f.name) })
           }
-          else -> Home(dao, folders, doubts.size, query, results,
+          else -> Home(dao, folders, doubts.size, total, query, results,
             { query = it },
             { b ->
               if (b.type == "FILE" || b.type == "IMAGE") {
@@ -238,6 +257,7 @@ class MainActivity : ComponentActivity() {
               }
             })
         }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
       }
 
       if (naming) NameDialog { n ->
