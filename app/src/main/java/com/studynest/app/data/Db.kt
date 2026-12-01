@@ -20,6 +20,8 @@ import java.util.UUID
   @Query("SELECT * FROM Block WHERE text LIKE '%'||:q||'%' OR `index` LIKE '%'||:q||'%' LIMIT 50") fun search(q: String): Flow<List<Block>>
   @Query("SELECT * FROM Block WHERE type='DOUBT' AND checked=0") fun openDoubts(): Flow<List<Block>>
   @Query("SELECT COUNT(*) FROM Block WHERE folderId=:f") fun count(f: String): Flow<Int>
+  @Query("SELECT COUNT(*) FROM Block WHERE folderId=:f AND type='DOUBT' AND checked=0") fun openDoubtCount(f: String): Flow<Int>
+  @Query("SELECT COUNT(*) FROM Block") fun totalBlocks(): Flow<Int>
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(f: Folder)
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(b: Block)
   @Delete suspend fun del(b: Block)
