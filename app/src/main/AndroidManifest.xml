@@ -6,5 +6,9 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="content" android:mimeType="application/x-snote"/></intent-filter>
     </activity>
+    <!-- Lets the phone's camera app save a photo into the app's private cache for scanning -->
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
+    </provider>
   </application>
 </manifest>
