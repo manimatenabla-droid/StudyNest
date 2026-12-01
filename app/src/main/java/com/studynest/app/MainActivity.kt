@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -26,9 +25,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.studynest.app.data.*
 import com.studynest.app.share.Snote
 import com.studynest.app.ui.*
@@ -74,26 +70,10 @@ class MainActivity : ComponentActivity() {
       uri = uri.toString(), index = idx, position = dao.nextPos(f.id)))
   }
 
-  // Opens Google's document scanner (edge detection, crop, clean-up, multi-page). It returns one PDF.
-  private fun startScan(launch: (IntentSenderRequest) -> Unit) {
-    val options = GmsDocumentScannerOptions.Builder()
-      .setGalleryImportAllowed(true)
-      .setPageLimit(30)
-      .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
-      .build()
-    GmsDocumentScanning.getClient(options).getStartScanIntent(this)
-      .addOnSuccessListener { sender -> launch(IntentSenderRequest.Builder(sender).build()) }
-      .addOnFailureListener { toast("The scanner is not available on this phone right now") }
-  }
-
-  // The scanner keeps its output in temporary storage, so copy the PDF into the app before attaching it.
-  private suspend fun saveScan(dao: NoteDao, f: Folder, src: Uri) {
+  // Attaches a finished scan (a PDF already stored inside the app) to the folder.
+  private suspend fun saveScan(dao: NoteDao, f: Folder, file: File) {
     val stamp = java.text.SimpleDateFormat("d MMM yyyy HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
-    val out = File(filesDir, "scan_" + System.currentTimeMillis() + ".pdf")
-    contentResolver.openInputStream(src)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
-    val uri = Uri.fromFile(out)
-    val idx = Extract.text(this, uri, "application/pdf").take(200_000)
-    dao.put(Block(folderId = f.id, type = "FILE", text = "Scan $stamp.pdf", uri = uri.toString(), index = idx, position = dao.nextPos(f.id)))
+    dao.put(Block(folderId = f.id, type = "FILE", text = "Scan $stamp.pdf", uri = Uri.fromFile(file).toString(), position = dao.nextPos(f.id)))
     toast("Scan saved to " + f.name)
   }
 
@@ -177,13 +157,6 @@ class MainActivity : ComponentActivity() {
           if (bytes != null) runImport(dao, bytes, null) { importBytes = bytes }
         }
       }
-      val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        val t = scanTarget
-        if (res.resultCode == android.app.Activity.RESULT_OK && t != null) {
-          val pdf = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf
-          if (pdf != null) scope.launch(Dispatchers.IO) { saveScan(dao, t, pdf.uri) }
-        }
-      }
       val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-snote")) { uri ->
         val p = pending
         pending = null
@@ -219,8 +192,9 @@ class MainActivity : ComponentActivity() {
           folder = null
         }
       }
-      BackHandler(enabled = viewing != null || inbox || folder != null || query.isNotBlank()) {
+      BackHandler(enabled = scanTarget != null || viewing != null || inbox || folder != null || query.isNotBlank()) {
         when {
+          scanTarget != null -> scanTarget = null
           viewing != null -> viewing = null
           inbox -> inbox = false
           folder != null -> goUp()
@@ -232,6 +206,11 @@ class MainActivity : ComponentActivity() {
         val v = viewing
         val f = folder
         when {
+          scanTarget != null -> ScanFlow { file ->
+            val t = scanTarget
+            scanTarget = null
+            if (file != null && t != null) scope.launch(Dispatchers.IO) { saveScan(dao, t, file) }
+          }
           v != null -> Viewer(v.text, Uri.parse(v.uri ?: ""), { viewing = null })
           inbox -> DoubtInbox(doubts, { inbox = false },
             { b -> scope.launch { dao.folder(b.folderId)?.let { folder = it; inbox = false } } },
@@ -247,10 +226,7 @@ class MainActivity : ComponentActivity() {
                 when (t) {
                   "IMAGE" -> picker.launch(arrayOf("image/*"))
                   "FILE" -> picker.launch(arrayOf("*/*"))
-                  "SCAN" -> {
-                    scanTarget = f
-                    startScan { scanLauncher.launch(it) }
-                  }
+                  "SCAN" -> scanTarget = f
                   else -> scope.launch { dao.put(Block(folderId = f.id, type = t, position = dao.nextPos(f.id))) }
                 }
               },
@@ -294,7 +270,6 @@ class MainActivity : ComponentActivity() {
                 "Scan" -> scope.launch {
                   val q = folders.firstOrNull { it.name == "Quick notes" } ?: Folder(name = "Quick notes", color = 0xFFE07B00).also { dao.put(it) }
                   scanTarget = q
-                  startScan { scanLauncher.launch(it) }
                 }
                 "Import" -> importPicker.launch(arrayOf("*/*"))
                 else -> toast("Not available yet")
